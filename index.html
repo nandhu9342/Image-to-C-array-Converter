@@ -41,31 +41,20 @@
                             <option value="8266">ESP8266 NodeMCU</option>
                             <option value="custom">Custom ESP board</option>
                         </select></label>
-                    <label>Display size<select id="size">
-                            <option value="1.3">240 X 240 (1.3″)</option>
-                            <option value="1.8">128 X 160 (1.8″)</option>
-                            <option value="2.4" selected>240 X 320 (2.4″)</option>
-                            <option value="2.8">240 X 320 (2.8″)</option>
-                        </select></label>
-                    <label>Display driver<select id="driver">
-                            <option value="ILI9341">ILI9341</option>
-                            <option value="ST7735">ST7735</option>
-                            <option value="ST7789">ST7789</option>
-                        </select></label>
-                    <div class="tw"><label>Width<input id="w" type="number" min="1" max="2048"
+                    <label>Display size<select id="size"></select></label>
+                    <div class="tw" id="tw"><label>Width<input id="w" type="number" min="1" max="2048"
                                 value="240"></label><label>Height<input id="h" type="number" min="1" max="2048"
                                 value="320"></label></div>
                     <div class="pins"><label>CS GPIO<input id="cs" type="number" value="15"></label><label>DC GPIO<input
                                 id="dc" type="number" value="0"></label><label>RST GPIO<input id="rst" type="number"
                                 value="2"></label></div>
-                    <div class="note">SCK/CLK use GPIO14 and MOSI/SDA use GPIO13 or Otherwise use board's default hardware SPI pins. LED use 3.3v. MISO is not needed for
-                        this image output.</div>
+                    <div class="note" id="spinote"></div>
                     <label>Resize<select id="resize">
                             <option value="fit">Fit · keep aspect ratio</option>
                             <option value="crop">Crop · fill display</option>
                             <option value="stretch">Stretch · exact size</option>
                         </select></label>
-                    <label>Rotation<select id="rot">
+                    <label>Orientation (setRotation)<select id="rot">
                             <option value="0">0°</option>
                             <option value="1">90°</option>
                             <option value="2">180°</option>
@@ -131,9 +120,18 @@
         Download both ESP32_TFT.ino + image_rgb565.h
     </button>
 </article>
+            <article class="card flash-card">
+                <div class="heading"><div><h2>5. Web Flash</h2><small>Flash the image to your ESP32 from the browser (Chrome / Edge, HTTPS)</small></div></div>
+                <div class="note">One-time setup: build <code>viewer.ino</code> with <code>partitions.csv</code> (set your display driver in TFT_eSPI <code>User_Setup.h</code>), export the <b>.merged.bin</b>, and pick it below. After that, leave it empty to update only the image. Hold BOOT if the board does not connect.</div>
+                <label class="fwpick">Viewer firmware (.merged.bin, first time only)<input id="fw" type="file" accept=".bin"></label>
+                <progress id="fbar" value="0" max="100" hidden></progress>
+                <textarea id="flog" readonly placeholder="Flash log appears here..."></textarea>
+                <div class="downloads"><button class="secondary" id="dfw">Download viewer.ino</button><button class="secondary" id="dpt">Download partitions.csv</button></div>
+                <button class="primary project" id="flash" disabled>Connect &amp; Flash</button>
+            </article>
         </section>
     </main>
-    <footer>ESP32 Image → C Array Converter v1.1.0 - @TechByNandhu <span>Local browser processing</span></footer>
+    <footer>ESP32 Image → C Array Converter v1.2.0 - @TechByNandhu <span>Local browser processing</span></footer>
     <div id="toast"></div>
     <script src="script.js"></script>
 </body>
