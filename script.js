@@ -3,13 +3,21 @@ let img = null,
 	file = null,
 	code = '',
 	name = 'image_rgb565';
-const boards = { devkit: [5, 2, 4], s3: [5, 6, 7], c3: [7, 6, 10], 8266: [15, 4, 16], custom: [5, 2, 4] },
-	sizes = {
-		1.3: [240, 240, ['ST7789']],
-		1.8: [128, 160, ['ST7735']],
-		2.4: [240, 320, ['ILI9341']],
-		2.8: [240, 320, ['ILI9341', 'ST7789']],
-	};
+// [CS, DC, RST, hardware SCK, hardware MOSI]. C3 default DC was GPIO6 = MOSI, now fixed.
+const boards = { devkit: [5, 2, 4, 18, 23], s3: [10, 9, 8, 12, 11], c3: [7, 2, 3, 4, 6], 8266: [15, 4, 16, 14, 13], custom: [5, 2, 4, 18, 23] },
+	// native panel sizes (before setRotation)
+	SIZES = [[128,128],[128,160],[80,160],[135,240],[172,320],[240,240],[240,280],[240,320],[320,480]];
+$('size').innerHTML = SIZES.map((s) => `<option value="${s[0]}x${s[1]}"${s[0] == 240 && s[1] == 320 ? ' selected' : ''}>${s[0]} × ${s[1]}</option>`).join('') + '<option value="custom">Custom…</option>';
+const clampN = (v) => Math.max(1, Math.min(800, Math.round(+v) || 1));
+function native() {
+	if ($('size').value === 'custom') return [clampN($('w').value), clampN($('h').value)];
+	return $('size').value.split('x').map(Number);
+}
+// effective (as-displayed) size: odd rotations swap width/height
+function dims() {
+	let [w, h] = native();
+	return +$('rot').value & 1 ? [h, w] : [w, h];
+}
 function toast(t) {
 	$('toast').textContent = t;
 	$('toast').classList.add('show');
@@ -17,25 +25,23 @@ function toast(t) {
 	toast.t = setTimeout(() => $('toast').classList.remove('show'), 2100);
 }
 function mem() {
-	let p = (+$('w').value || 1) * (+$('h').value || 1),
+	let [w, h] = dims(),
+		p = w * h,
 		b = p * 2;
 	$('mem').textContent =
 		b >= 1048576 ? (b / 1048576).toFixed(3) + ' MB' : b >= 1024 ? (b / 1024).toFixed(2) + ' KB' : b + ' B';
 	$('detail').textContent = `${p.toLocaleString()} pixels × 2 bytes`;
-	$('memtag').textContent = `${p.toLocaleString()} pixels`;
+	$('memtag').textContent = `${w} × ${h}`;
 }
 function pins() {
 	let d = boards[$('board').value];
 	$('cs').value = d[0];
 	$('dc').value = d[1];
 	$('rst').value = d[2];
+	$('spinote').textContent = `Hardware SPI on this board: SCK/CLK = GPIO${d[3]}, MOSI/SDA = GPIO${d[4]}. LED to 3.3V. MISO is not needed for image output. Pins are written into the TFT_eSPI setup block in the generated sketch.`;
 }
 function preset() {
-	let d = sizes[$('size').value];
-	$('w').value = d[0];
-	$('h').value = d[1];
-	[...$('driver').options].forEach((o) => (o.hidden = !d[2].includes(o.value)));
-	if (!d[2].includes($('driver').value)) $('driver').value = d[2][0];
+	$('tw').style.display = $('size').value === 'custom' ? '' : 'none';
 	mem();
 	draw();
 }
@@ -51,6 +57,7 @@ function load(f) {
 		$('fdim').textContent = `${i.naturalWidth} × ${i.naturalHeight}px`;
 		$('info').classList.remove('hidden');
 		$('convert').disabled = false;
+		$('flash').disabled = false;
 		draw();
 		toast('Image loaded.');
 	};
@@ -62,6 +69,7 @@ function clear() {
 	$('file').value = '';
 	$('info').classList.add('hidden');
 	$('convert').disabled = true;
+	$('flash').disabled = true;
 	$('canvas').hidden = true;
 	$('empty').classList.remove('hidden');
 	$('code').value = '';
@@ -70,7 +78,8 @@ function clear() {
 }
 function source(c, w, h) {
 	let x = c.getContext('2d', { willReadFrequently: true });
-	x.imageSmoothingEnabled = false;
+	x.imageSmoothingEnabled = true;
+	x.imageSmoothingQuality = 'high';
 	x.fillStyle = '#000';
 	x.fillRect(0, 0, w, h);
 	let sw = img.naturalWidth,
@@ -93,32 +102,18 @@ function source(c, w, h) {
 			dh = sh * s;
 		x.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
 	}
-	let r = +$('rot').value;
-	if (r) {
-		let t = document.createElement('canvas');
-		t.width = w;
-		t.height = h;
-		t.getContext('2d').drawImage(c, 0, 0);
-		x.clearRect(0, 0, w, h);
-		x.save();
-		x.translate(w / 2, h / 2);
-		x.rotate((r * Math.PI) / 2);
-		x.drawImage(t, -w / 2, -h / 2, w, h);
-		x.restore();
-	}
 	return x;
 }
 function draw() {
 	if (!img) return;
 	let c = $('canvas'),
-		w = +$('w').value,
-		h = +$('h').value;
+		[w, h] = dims();
 	c.width = w;
 	c.height = h;
 	source(c, w, h);
 	c.hidden = false;
 	$('empty').classList.add('hidden');
-	$('pmeta').textContent = `${w} × ${h}px · ${$('driver').value} · RGB565`;
+	$('pmeta').textContent = `${w} × ${h}px · RGB565`;
 }
 function id(n) {
 	let s = (n || 'image').replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_]/g, '_');
@@ -126,32 +121,35 @@ function id(n) {
 	if (/^\d/.test(s)) s = '_' + s;
 	return s.toLowerCase() + '_rgb565';
 }
-function gen() {
-	if (!img) return;
-	let w = +$('w').value,
-		h = +$('h').value,
+function pix(swap) {
+	let [w, h] = dims(),
 		c = document.createElement('canvas');
 	c.width = w;
 	c.height = h;
 	let d = source(c, w, h).getImageData(0, 0, w, h).data,
-		v = [];
-	for (let i = 0; i < d.length; i += 4) {
+		v = new Uint16Array(w * h);
+	for (let i = 0, p = 0; i < d.length; i += 4, p++) {
 		let n = ((d[i] & 248) << 8) | ((d[i + 1] & 252) << 3) | (d[i + 2] >> 3);
-		if ($('swap').checked) n = ((n & 255) << 8) | (n >> 8);
-		v.push('0x' + n.toString(16).toUpperCase().padStart(4, '0'));
+		v[p] = swap ? ((n & 255) << 8) | (n >> 8) : n;
 	}
+	return v;
+}
+function gen() {
+	if (!img) return;
+	let [w, h] = dims(),
+		v = Array.from(pix($('swap').checked), (n) => '0x' + n.toString(16).toUpperCase().padStart(4, '0'));
 	name = id(file.name);
 	let a = [
-		'// Generated by ESP32 Image → C Array Converter v1.1.0',
+		'// Generated by ESP32 Image → C Array Converter v1.2.0',
 		`// ${w} × ${h}px · RGB565 · ${v.length * 2} bytes`,
-		`// Driver: ${$('driver').value}`,
+		`// Byte order: ${$('swap').checked ? 'swapped' : 'native'}`,
 		'',
 	];
 	if ($('pgm').checked) a.push('#include <pgmspace.h>', '');
 	a.push(`const uint16_t ${name}[]${$('pgm').checked ? ' PROGMEM' : ''} = {`);
 	for (let i = 0; i < v.length; i += 12)
 		a.push('  ' + v.slice(i, i + 12).join(', ') + (i + 12 < v.length ? ',' : ''));
-	a.push('};', `// Draw: tft.drawRGBBitmap(0, 0, ${name}, ${w}, ${h});`);
+	a.push('};', `// Draw (TFT_eSPI): tft.setSwapBytes(${!$('swap').checked}); tft.pushImage(0, 0, ${w}, ${h}, ${name});`);
 	code = a.join('\n');
 	$('code').value = code;
 	$('ometa').textContent = `${v.length.toLocaleString()} pixels · ${((v.length * 2) / 1024).toFixed(2)} KB`;
@@ -159,17 +157,36 @@ function gen() {
 	toast('C array generated.');
 }
 function main() {
-	let lib = $('driver').value,
-		w = +$('w').value,
-		h = +$('h').value,
-		inc = lib === 'ILI9341' ? 'Adafruit_ILI9341.h' : lib === 'ST7735' ? 'Adafruit_ST7735.h' : 'Adafruit_ST7789.h',
-		ctor =
-			lib === 'ILI9341'
-				? `Adafruit_ILI9341 tft(${$('cs').value}, ${$('dc').value}, ${$('rst').value});`
-				: lib === 'ST7735'
-					? `Adafruit_ST7735 tft(${$('cs').value}, ${$('dc').value}, ${$('rst').value});`
-					: `Adafruit_ST7789 tft(${$('cs').value}, ${$('dc').value}, ${$('rst').value});`;
-	return `/* Main.ino — generated v1.1.0\n   Display: ${$('size').value}" ${lib} ${w}x${h}\n   GPIO: CS=${$('cs').value}, DC=${$('dc').value}, RST=${$('rst').value}\n   Install Adafruit GFX and ${inc.replace('.h', '')} libraries.\n   Keep image_rgb565.h beside Main.ino. */\n#include <SPI.h>\n#include <Adafruit_GFX.h>\n#include <${inc}>\n#include "image_rgb565.h"\n${ctor}\nvoid setup(){\n  tft.begin();\n  tft.setRotation(${$('rot').value});\n  tft.fillScreen(0x0000);\n  tft.drawRGBBitmap(0,0,${name},${w},${h});\n}\nvoid loop(){}\n`;
+	let [w, h] = dims(),
+		[nw, nh] = native(),
+		pin = (k, v) => `#define ${k.padEnd(9)} ${v}`;
+	return `/* ESP32_TFT.ino — generated v1.2.0
+   Image: ${w}x${h} RGB565 (keep image_rgb565.h beside this file)
+   Library: TFT_eSPI. No driver is hard-coded here: open TFT_eSPI/User_Setup.h and
+   enable YOUR driver (e.g. ILI9341_DRIVER, ST7789_DRIVER, ST7735_DRIVER) plus:
+     ${pin('TFT_WIDTH', nw)}
+     ${pin('TFT_HEIGHT', nh)}
+     ${pin('TFT_MOSI', boards[$('board').value][4])}
+     ${pin('TFT_SCLK', boards[$('board').value][3])}
+     ${pin('TFT_CS', $('cs').value)}
+     ${pin('TFT_DC', $('dc').value)}
+     ${pin('TFT_RST', $('rst').value)}
+*/
+#include <TFT_eSPI.h>
+#include "image_rgb565.h"
+
+TFT_eSPI tft = TFT_eSPI();
+
+void setup() {
+  tft.begin();
+  tft.setRotation(${$('rot').value});
+  tft.setSwapBytes(${!$('swap').checked}); // native-order array needs true
+  tft.fillScreen(TFT_BLACK);
+  tft.pushImage(0, 0, ${w}, ${h}, ${name});
+}
+
+void loop() {}
+`;
 }
 function dl(n, t, type = 'text/plain') {
 	let u = URL.createObjectURL(new Blob([t], { type })),
@@ -248,7 +265,8 @@ $('file').onchange = (e) => load(e.target.files[0]);
 $('remove').onclick = clear;
 $('board').onchange = pins;
 $('size').onchange = preset;
-[$('w'), $('h'), $('driver'), $('resize'), $('rot'), $('swap'), $('pgm'), $('cs'), $('dc'), $('rst')].forEach((e) => {
+$('rot').addEventListener('change', preset);
+[$('w'), $('h'), $('resize'), $('rot'), $('swap'), $('pgm'), $('cs'), $('dc'), $('rst')].forEach((e) => {
 	e.oninput = () => {
 		mem();
 		draw();
@@ -272,20 +290,126 @@ $('dh').onclick = () => dl('image_rgb565.h', code, 'text/x-c');
 $('dm').onclick = () => dl('ESP32_TFT.ino', main());
 $('project').onclick = project;
 $('reset').onclick = () => {
-	board.value = 'devkit';
-	size.value = '2.4';
-	driver.value = 'ILI9341';
-	resize.value = 'fit';
-	rot.value = '0';
-	swap.checked = false;
-	pgm.checked = true;
+	$('board').value = 'devkit';
+	$('size').value = '240x320';
+	$('resize').value = 'fit';
+	$('rot').value = '0';
+	$('swap').checked = false;
+	$('pgm').checked = true;
 	pins();
 	preset();
 	toast('Settings reset');
 };
-['dragenter', 'dragover'].forEach((t) => (drop.ondrop = (e) => load(e.dataTransfer.files[0])));
-drop.ondragover = (e) => e.preventDefault();
-drop.ondragenter = (e) => e.preventDefault();
+$('drop').ondrop = (e) => {
+	e.preventDefault();
+	load(e.dataTransfer.files[0]);
+};
+$('drop').ondragover = (e) => e.preventDefault();
+$('drop').ondragenter = (e) => e.preventDefault();
 pins();
 preset();
 mem();
+
+/* ---------------- Web flash (esptool-js, Web Serial) ---------------- */
+const ESPTOOL = 'https://cdn.jsdelivr.net/npm/esptool-js@0.5.4/+esm',
+	FLASH_OFF = 0x210000, // must match partitions.csv
+	FLASH_MAX = 0x1f0000,
+	PARTITIONS = `# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x200000,
+img,      data, 0x40,    0x210000, 0x1F0000,
+`,
+	VIEWER = `// Shows the image stored in the "img" partition (written by the web flasher).
+// 1) In TFT_eSPI User_Setup.h pick your driver + pins.  2) Put partitions.csv next to this .ino.
+// 3) Arduino IDE: Sketch > Export Compiled Binary, then flash the *.merged.bin from the website.
+#include <TFT_eSPI.h>
+#include <esp_partition.h>
+
+TFT_eSPI tft = TFT_eSPI();
+static uint16_t row[800];
+
+void setup() {
+  tft.begin();
+  tft.setSwapBytes(true);
+  tft.fillScreen(TFT_BLACK);
+  const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "img");
+  uint8_t h[12];
+  if (!p || esp_partition_read(p, 0, h, 12) != ESP_OK || memcmp(h, "TFTI", 4) != 0) {
+    tft.drawString("No image flashed", 4, 4, 2);
+    return;
+  }
+  uint16_t w = h[4] | (h[5] << 8), ht = h[6] | (h[7] << 8);
+  if (w > 800) return;
+  tft.setRotation(h[10]);
+  for (uint16_t y = 0; y < ht; y++) {
+    esp_partition_read(p, 12 + (size_t)y * w * 2, row, w * 2);
+    tft.pushImage(0, y, w, 1, row);
+  }
+}
+
+void loop() {}
+`;
+const flog = (m) => {
+	$('flog').value += m + '\n';
+	$('flog').scrollTop = 1e9;
+};
+const bin = (u8) => {
+	let s = '';
+	for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+	return s;
+};
+async function flash() {
+	if (!img) return;
+	if (!('serial' in navigator)) return toast('Web Serial needs Chrome or Edge on desktop (HTTPS).');
+	let [w, h] = dims(),
+		px = pix(false), // firmware calls setSwapBytes(true), so always native order
+		blob = new Uint8Array(12 + px.length * 2),
+		dv = new DataView(blob.buffer),
+		tr;
+	if (blob.length > FLASH_MAX) return toast('Image is too large for the img partition.');
+	blob.set([0x54, 0x46, 0x54, 0x49]); // "TFTI"
+	dv.setUint16(4, w, true);
+	dv.setUint16(6, h, true);
+	dv.setUint16(10, +$('rot').value, true);
+	px.forEach((p, i) => dv.setUint16(12 + i * 2, p, true));
+	$('flash').disabled = true;
+	$('fbar').hidden = false;
+	$('fbar').value = 0;
+	$('flog').value = '';
+	try {
+		const { ESPLoader, Transport } = await import(ESPTOOL);
+		tr = new Transport(await navigator.serial.requestPort(), true);
+		const loader = new ESPLoader({ transport: tr, baudrate: 460800, romBaudrate: 115200, terminal: { clean() {}, write() {}, writeLine: flog } });
+		flog('Connected: ' + (await loader.main()));
+		const fw = $('fw').files[0],
+			list = [];
+		if (fw) list.push({ data: bin(new Uint8Array(await fw.arrayBuffer())), address: 0 });
+		list.push({ data: bin(blob), address: FLASH_OFF });
+		await loader.writeFlash({
+			fileArray: list,
+			flashSize: 'keep',
+			flashMode: 'keep',
+			flashFreq: 'keep',
+			eraseAll: false,
+			compress: true,
+			reportProgress: (i, wr, t) => ($('fbar').value = Math.round(((i + wr / t) / list.length) * 100)),
+		});
+		$('fbar').value = 100;
+		flog('Done. Resetting board…');
+		if (loader.after) await loader.after('hard_reset');
+		else if (loader.hardReset) await loader.hardReset();
+		toast('Flashed.');
+	} catch (e) {
+		flog('Error: ' + (e?.message || e));
+		toast('Flash failed. See the log.');
+	} finally {
+		try {
+			await tr?.disconnect();
+		} catch {}
+		$('flash').disabled = !img;
+	}
+}
+$('flash').onclick = flash;
+$('dfw').onclick = () => dl('viewer.ino', VIEWER);
+$('dpt').onclick = () => dl('partitions.csv', PARTITIONS);
